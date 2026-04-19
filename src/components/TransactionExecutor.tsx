@@ -1,0 +1,345 @@
+'use client';
+
+import { useState } from 'react';
+import { useWriteContract, usePublicClient, useAccount } from 'wagmi';
+import { ADDRESSES } from '@/constants/addresses';
+import { AAVE_POOL_ABI, ERC4626_ABI, ERC20_ABI, UNISWAP_NFT_PM_ABI } from '@/constants/abis';
+import type { AllocationPlan } from '@/types';
+
+interface TxStatus {
+  step: string;
+  status: 'pending' | 'confirmed' | 'rejected' | 'reverted' | 'idle';
+  hash?: `0x${string}`;
+  error?: string;
+}
+
+interface TransactionExecutorProps {
+  plan: AllocationPlan;
+  chainId: 8453 | 84532 | 1;
+}
+
+// USDC/ETH 0.05% pool on Base — tick spacing for 0.05% fee tier
+const USDC_ETH_POOL_BASE = '0xd0b53D9277642d899DF5C87A3966A349A798F224' as const;
+const TICK_SPACING = 10;
+const MAX_SLIPPAGE = 0.005; // 0.5%
+
+function extractRevertReason(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  // Try to extract a human-readable revert reason from the RPC error message
+  const revertMatch = msg.match(/reverted with reason string '([^']+)'/);
+  if (revertMatch) return revertMatch[1];
+  const customMatch = msg.match(/reverted with custom error/);
+  if (customMatch) return 'Contract reverted (custom error)';
+  return msg.length > 200 ? msg.slice(0, 200) + '…' : msg;
+}
+
+function isUserRejection(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.toLowerCase().includes('user rejected') ||
+    msg.toLowerCase().includes('user denied') ||
+    msg.toLowerCase().includes('rejected the request')
+  );
+}
+
+export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps) {
+  const [statuses, setStatuses] = useState<TxStatus[]>([]);
+  const [isExecuting, setIsExecuting] = useState(false);
+  const [halted, setHalted] = useState(false);
+  const [allDone, setAllDone] = useState(false);
+
+  const { address } = useAccount();
+  const publicClient = usePublicClient();
+  const { writeContractAsync } = useWriteContract();
+
+  // Base Sepolia (84532) uses Base mainnet addresses — testnet for tx signing, mainnet addresses for contracts
+  const addressChainId = chainId === 84532 ? 8453 : chainId;
+  const addresses = ADDRESSES[addressChainId];
+  const explorerBase = chainId === 84532
+    ? 'https://sepolia.basescan.org/tx/'
+    : chainId === 8453
+    ? 'https://basescan.org/tx/'
+    : 'https://etherscan.io/tx/';
+
+  function updateStatus(index: number, update: Partial<TxStatus>) {
+    setStatuses(prev => {
+      const next = [...prev];
+      next[index] = { ...next[index], ...update };
+      return next;
+    });
+  }
+
+  async function executeAllocation() {
+    if (!address || !publicClient) return;
+    setIsExecuting(true);
+    setHalted(false);
+    setAllDone(false);
+
+    const initialStatuses: TxStatus[] = plan.lineItems.flatMap(item => [
+      { step: `Approve USDC for ${item.protocolName}`, status: 'idle' },
+      { step: `Deposit to ${item.protocolName}`, status: 'idle' },
+    ]);
+    setStatuses(initialStatuses);
+
+    let statusIdx = 0;
+
+    for (const item of plan.lineItems) {
+      const amountBigInt = BigInt(item.amountBigInt);
+      const usdcAddress = addresses.usdc as `0x${string}`;
+
+      // Determine spender from hardcoded addresses only — never from API response
+      let spenderAddress: `0x${string}`;
+      if (item.protocol === 'aave') {
+        spenderAddress = addresses.aavePool as `0x${string}`;
+      } else if (item.protocol === 'uniswap') {
+        spenderAddress = addresses.uniswapNFTPM as `0x${string}`;
+      } else {
+        // vault — mwUSDC may be null on chain 1
+        if (!addresses.mwUSDC) {
+          updateStatus(statusIdx, {
+            status: 'reverted',
+            error: 'Moonwell vault not available on this chain',
+          });
+          updateStatus(statusIdx + 1, {
+            status: 'reverted',
+            error: 'Moonwell vault not available on this chain',
+          });
+          statusIdx += 2;
+          continue;
+        }
+        spenderAddress = addresses.mwUSDC as `0x${string}`;
+      }
+
+      // ── Step 1: Approve ──────────────────────────────────────────────────
+      updateStatus(statusIdx, { status: 'pending' });
+      try {
+        const approveTxHash = await writeContractAsync({
+          address: usdcAddress,
+          abi: ERC20_ABI,
+          functionName: 'approve',
+          args: [spenderAddress, amountBigInt],
+        });
+        updateStatus(statusIdx, { status: 'pending', hash: approveTxHash });
+        await publicClient.waitForTransactionReceipt({ hash: approveTxHash });
+        updateStatus(statusIdx, { status: 'confirmed', hash: approveTxHash });
+      } catch (err) {
+        if (isUserRejection(err)) {
+          updateStatus(statusIdx, { status: 'rejected', error: extractRevertReason(err) });
+          setHalted(true);
+          setIsExecuting(false);
+          return;
+        }
+        updateStatus(statusIdx, { status: 'reverted', error: extractRevertReason(err) });
+        setHalted(true);
+        setIsExecuting(false);
+        return;
+      }
+
+      statusIdx++;
+
+      // ── Step 2: Deposit ──────────────────────────────────────────────────
+      updateStatus(statusIdx, { status: 'pending' });
+      try {
+        let depositTxHash: `0x${string}`;
+
+        if (item.protocol === 'aave') {
+          depositTxHash = await writeContractAsync({
+            address: addresses.aavePool as `0x${string}`,
+            abi: AAVE_POOL_ABI,
+            functionName: 'supply',
+            args: [usdcAddress, amountBigInt, address, 0],
+          });
+        } else if (item.protocol === 'uniswap') {
+          // Read current tick from the USDC/ETH pool to compute tick range
+          const slot0Result = await publicClient.readContract({
+            address: USDC_ETH_POOL_BASE,
+            abi: UNISWAP_NFT_PM_ABI,
+            functionName: 'slot0',
+            args: [],
+          }) as readonly [bigint, number, number, number, number, number, boolean];
+
+          const currentTick = slot0Result[1];
+          const tickLower = Math.floor((currentTick - 200) / TICK_SPACING) * TICK_SPACING;
+          const tickUpper = Math.ceil((currentTick + 200) / TICK_SPACING) * TICK_SPACING;
+
+          const block = await publicClient.getBlock();
+          const deadline = block.timestamp + BigInt(300);
+
+          // 0.5% max slippage on token0 (USDC); token1 (WETH) desired is 0
+          const amount0Min = BigInt(Math.floor(Number(amountBigInt) * (1 - MAX_SLIPPAGE)));
+          const amount1Min = BigInt(0);
+
+          depositTxHash = await writeContractAsync({
+            address: addresses.uniswapNFTPM as `0x${string}`,
+            abi: UNISWAP_NFT_PM_ABI,
+            functionName: 'mint',
+            args: [{
+              token0: usdcAddress,
+              token1: '0x4200000000000000000000000000000000000006' as `0x${string}`, // WETH on Base
+              fee: 500,
+              tickLower,
+              tickUpper,
+              amount0Desired: amountBigInt,
+              amount1Desired: BigInt(0),
+              amount0Min,
+              amount1Min,
+              recipient: address,
+              deadline,
+            }],
+          });
+        } else {
+          // ERC-4626 vault (Moonwell mwUSDC)
+          depositTxHash = await writeContractAsync({
+            address: addresses.mwUSDC as `0x${string}`,
+            abi: ERC4626_ABI,
+            functionName: 'deposit',
+            args: [amountBigInt, address],
+          });
+        }
+
+        await publicClient.waitForTransactionReceipt({ hash: depositTxHash });
+        updateStatus(statusIdx, { status: 'confirmed', hash: depositTxHash });
+      } catch (err) {
+        if (isUserRejection(err)) {
+          updateStatus(statusIdx, { status: 'rejected', error: extractRevertReason(err) });
+          setHalted(true);
+          setIsExecuting(false);
+          return;
+        }
+        updateStatus(statusIdx, { status: 'reverted', error: extractRevertReason(err) });
+        setHalted(true);
+        setIsExecuting(false);
+        return;
+      }
+
+      statusIdx++;
+    }
+
+    setIsExecuting(false);
+    setAllDone(true);
+  }
+
+  const statusColor: Record<TxStatus['status'], string> = {
+    confirmed: '#4ade80',
+    pending:   '#facc15',
+    rejected:  '#ff6b6b',
+    reverted:  '#ff6b6b',
+    idle:      '#444',
+  };
+
+  return (
+    <div style={{ marginTop: '24px', background: '#1a1a1a', borderRadius: '12px', padding: '24px' }}>
+      <h3 style={{ fontSize: '18px', marginBottom: '16px', margin: '0 0 16px' }}>
+        Execute Allocation
+      </h3>
+
+      {chainId === 84532 && (
+        <div style={{ marginBottom: '16px', background: '#1a1a00', border: '1px solid #554400', borderRadius: '8px', padding: '12px' }}>
+          <p style={{ fontSize: '13px', color: '#ffcc44' }}>
+            You are on Base Sepolia (testnet). The allocation plan above uses live mainnet APY data for simulation purposes. Executing transactions on testnet will fail as these protocol contracts only exist on Base mainnet. Switch to Base mainnet to execute real allocations.
+          </p>
+        </div>
+      )}
+
+      {statuses.length === 0 && !isExecuting && (
+        <button
+          onClick={executeAllocation}
+          disabled={!address}
+          style={{
+            padding: '12px 24px',
+            borderRadius: '8px',
+            border: 'none',
+            background: address ? '#0052ff' : '#333',
+            color: address ? 'white' : '#888',
+            fontSize: '16px',
+            cursor: address ? 'pointer' : 'not-allowed',
+            fontWeight: 600,
+          }}
+        >
+          Execute Allocation
+        </button>
+      )}
+
+      {statuses.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {statuses.map((s, i) => (
+            <div
+              key={i}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                padding: '10px 12px',
+                background: '#222',
+                borderRadius: '8px',
+                fontSize: '14px',
+              }}
+            >
+              {/* Status dot */}
+              <span
+                style={{
+                  width: '10px',
+                  height: '10px',
+                  borderRadius: '50%',
+                  background: statusColor[s.status],
+                  flexShrink: 0,
+                }}
+              />
+
+              {/* Step label */}
+              <span style={{ flex: 1 }}>{s.step}</span>
+
+              {/* Status text */}
+              <span style={{ color: '#888', fontSize: '12px', textTransform: 'capitalize' }}>
+                {s.status}
+              </span>
+
+              {/* Basescan link */}
+              {s.hash && (
+                <a
+                  href={`${explorerBase}${s.hash}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#60a5fa', fontSize: '12px' }}
+                >
+                  View
+                </a>
+              )}
+
+              {/* Error / revert reason */}
+              {s.error && (
+                <span
+                  title={s.error}
+                  style={{
+                    color: '#ff6b6b',
+                    fontSize: '12px',
+                    maxWidth: '220px',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {s.error}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Halt banner — shown on rejection or revert */}
+      {halted && (
+        <p style={{ marginTop: '12px', color: '#ff6b6b', fontSize: '14px', margin: '12px 0 0' }}>
+          Transaction rejected — allocation not executed
+        </p>
+      )}
+
+      {/* Success banner */}
+      {allDone && (
+        <p style={{ marginTop: '12px', color: '#4ade80', fontSize: '14px', fontWeight: 600, margin: '12px 0 0' }}>
+          All transactions confirmed. Allocation executed successfully.
+        </p>
+      )}
+    </div>
+  );
+}
