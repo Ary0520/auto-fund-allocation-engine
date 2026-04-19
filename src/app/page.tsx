@@ -1,11 +1,17 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useAccount } from 'wagmi';
 import { WalletButton } from '@/components/WalletButton';
 import { InvestmentForm } from '@/components/InvestmentForm';
 import { AllocationPlanCard } from '@/components/AllocationPlanCard';
 import { TransactionExecutor } from '@/components/TransactionExecutor';
+import { PortfolioDashboard } from '@/components/PortfolioDashboard';
+import { SocialProof } from '@/components/SocialProof';
+import { RebalanceAlert } from '@/components/RebalanceAlert';
+import { WithdrawPanel } from '@/components/WithdrawPanel';
+import { usePortfolio } from '@/lib/usePortfolio';
 import type { InvestmentFormValues } from '@/lib/validation';
 import type { AllocateResponse } from '@/types';
 
@@ -28,6 +34,8 @@ async function fetchAllocation(
 
 export default function HomePage() {
   const { address, chainId } = useAccount();
+  const [lastFormValues, setLastFormValues] = useState<InvestmentFormValues | null>(null);
+  const portfolio = usePortfolio();
 
   const mutation = useMutation({
     mutationFn: fetchAllocation,
@@ -38,6 +46,7 @@ export default function HomePage() {
 
   function handleSubmit(values: InvestmentFormValues) {
     if (!address || !chainId) return;
+    setLastFormValues(values);
     mutation.mutate({ ...values, walletAddress: address, chainId });
   }
 
@@ -66,6 +75,38 @@ export default function HomePage() {
         </div>
         <WalletButton />
       </div>
+
+      <SocialProof />
+
+      {address && lastFormValues && chainId && (
+        <RebalanceAlert
+          walletAddress={address}
+          chainId={chainId}
+          riskLevel={lastFormValues.riskLevel}
+          goal={lastFormValues.goal}
+          amount={lastFormValues.amount}
+          onRebalanceReady={(newPlan) => {
+            // Show the new plan directly without re-fetching
+            mutation.reset();
+            // Scroll to plan area
+            setTimeout(() => window.scrollTo({ top: 400, behavior: 'smooth' }), 100);
+          }}
+        />
+      )}
+
+      {address && (
+        <PortfolioDashboard
+          onRebalance={() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })}
+        />
+      )}
+
+      {address && portfolio.positions.length > 0 && chainId && (
+        <WithdrawPanel
+          positions={portfolio.positions}
+          chainId={chainId as 8453 | 84532 | 1}
+          onSuccess={() => portfolio.refresh()}
+        />
+      )}
 
       <div style={{ background: '#1a1a1a', borderRadius: '12px', padding: '24px' }}>
         <InvestmentForm onSubmit={handleSubmit} isLoading={mutation.isPending} />

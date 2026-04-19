@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { useWriteContract, usePublicClient, useAccount } from 'wagmi';
 import { ADDRESSES } from '@/constants/addresses';
-import { AAVE_POOL_ABI, ERC4626_ABI, ERC20_ABI, UNISWAP_NFT_PM_ABI } from '@/constants/abis';
+import { AAVE_POOL_ABI, ERC4626_ABI, ERC20_ABI, UNISWAP_NFT_PM_ABI, UNISWAP_POOL_ABI } from '@/constants/abis';
 import type { AllocationPlan } from '@/types';
+import { saveDepositSnapshot } from '@/lib/usePortfolio';
 
 interface TxStatus {
   step: string;
@@ -150,10 +151,10 @@ export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps)
             args: [usdcAddress, amountBigInt, address, 0],
           });
         } else if (item.protocol === 'uniswap') {
-          // Read current tick from the USDC/ETH pool to compute tick range
+          // Read current tick from the USDC/ETH pool using the POOL ABI (not NFT PM)
           const slot0Result = await publicClient.readContract({
             address: USDC_ETH_POOL_BASE,
-            abi: UNISWAP_NFT_PM_ABI,
+            abi: UNISWAP_POOL_ABI,
             functionName: 'slot0',
             args: [],
           }) as readonly [bigint, number, number, number, number, number, boolean];
@@ -165,22 +166,33 @@ export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps)
           const block = await publicClient.getBlock();
           const deadline = block.timestamp + BigInt(300);
 
-          // 0.5% max slippage on token0 (USDC); token1 (WETH) desired is 0
-          const amount0Min = BigInt(Math.floor(Number(amountBigInt) * (1 - MAX_SLIPPAGE)));
-          const amount1Min = BigInt(0);
+          // Uniswap requires token0 < token1 by address (lexicographic sort)
+          const WETH = '0x4200000000000000000000000000000000000006' as `0x${string}`;
+          const isUsdcToken0 = usdcAddress.toLowerCase() < WETH.toLowerCase();
+          const token0 = isUsdcToken0 ? usdcAddress : WETH;
+          const token1 = isUsdcToken0 ? WETH : usdcAddress;
+          // USDC is the asset we're providing; WETH desired is 0
+          const amount0Desired = isUsdcToken0 ? amountBigInt : BigInt(0);
+          const amount1Desired = isUsdcToken0 ? BigInt(0) : amountBigInt;
+          const amount0Min = isUsdcToken0
+            ? BigInt(Math.floor(Number(amountBigInt) * (1 - MAX_SLIPPAGE)))
+            : BigInt(0);
+          const amount1Min = isUsdcToken0
+            ? BigInt(0)
+            : BigInt(Math.floor(Number(amountBigInt) * (1 - MAX_SLIPPAGE)));
 
           depositTxHash = await writeContractAsync({
             address: addresses.uniswapNFTPM as `0x${string}`,
             abi: UNISWAP_NFT_PM_ABI,
             functionName: 'mint',
             args: [{
-              token0: usdcAddress,
-              token1: '0x4200000000000000000000000000000000000006' as `0x${string}`, // WETH on Base
+              token0,
+              token1,
               fee: 500,
               tickLower,
               tickUpper,
-              amount0Desired: amountBigInt,
-              amount1Desired: BigInt(0),
+              amount0Desired,
+              amount1Desired,
               amount0Min,
               amount1Min,
               recipient: address,
@@ -199,6 +211,11 @@ export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps)
 
         await publicClient.waitForTransactionReceipt({ hash: depositTxHash });
         updateStatus(statusIdx, { status: 'confirmed', hash: depositTxHash });
+
+        // Save deposit snapshot for portfolio tracking
+        if (address) {
+          saveDepositSnapshot(address, addressChainId, item.protocol, item.usdAmount);
+        }
       } catch (err) {
         if (isUserRejection(err)) {
           updateStatus(statusIdx, { status: 'rejected', error: extractRevertReason(err) });
@@ -330,7 +347,9 @@ export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps)
       {/* Halt banner — shown on rejection or revert */}
       {halted && (
         <p style={{ marginTop: '12px', color: '#ff6b6b', fontSize: '14px', margin: '12px 0 0' }}>
-          Transaction rejected — allocation not executed
+          {statuses.some(s => s.status === 'rejected')
+            ? 'Transaction rejected — allocation not executed'
+            : 'Transaction reverted — allocation not executed. Check the error above.'}
         </p>
       )}
 

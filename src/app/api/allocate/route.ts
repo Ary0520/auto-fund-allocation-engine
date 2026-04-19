@@ -9,9 +9,10 @@ import { computeAllocation, INSUFFICIENT_PROTOCOL_DATA } from '@/lib/engine';
 import { explain } from '@/lib/explainer';
 import logger, { truncateAddress } from '@/lib/logger';
 import * as cache from '@/lib/cache';
+import { recordAllocation } from '@/app/api/stats/route';
 
 const AllocateSchema = z.object({
-  amount: z.number().min(10).max(10_000_000),
+  amount: z.number().min(1).max(10_000_000),
   riskLevel: z.enum(['low', 'medium', 'high']),
   goal: z.enum(['passive_income', 'growth', 'balanced']).optional().or(z.literal('').transform(() => undefined)),
   walletAddress: z.string().min(1),
@@ -101,6 +102,13 @@ export async function POST(req: NextRequest) {
   }
 
   const explanation = await explain(engineResult, riskLevel, goal);
+
+  // Record stats
+  recordAllocation(walletAddress, amount);
+
+  // Save allocation snapshot for rebalance checks (25h TTL — slightly longer than daily check)
+  const snapshotKey = `rebalance:snapshot:${walletAddress.toLowerCase()}:${supportedChainId}`;
+  cache.set(snapshotKey, engineResult, 25 * 60 * 60 * 1000);
 
   const latencyMs = Date.now() - start;
   logger.info({
