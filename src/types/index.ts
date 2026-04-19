@@ -55,6 +55,12 @@ export interface AIExplanation {
     action: string;
     projectedApyDelta: number;
     projectedRiskDelta: number;
+    /** Suggested new allocation percentages — must sum to 100 */
+    newAllocations?: {
+      aave: number;
+      uniswap: number;
+      vault: number;
+    };
   };
 }
 

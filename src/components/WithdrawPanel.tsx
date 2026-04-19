@@ -169,7 +169,7 @@ export function WithdrawPanel({ positions, chainId, onSuccess }: WithdrawPanelPr
   if (positions.length === 0) return null;
 
   return (
-    <div style={{ background: '#1a1a1a', borderRadius: '12px', padding: '24px', marginTop: '24px' }}>
+    <div style={{ background: 'var(--bg-card)', borderRadius: '12px', padding: '24px', marginTop: '24px' }}>
       <h3 style={{ fontSize: '18px', fontWeight: 700, marginBottom: '4px' }}>Withdraw</h3>
       <p style={{ fontSize: '13px', color: '#888', marginBottom: '20px' }}>
         Withdraw your funds directly from each protocol.
@@ -184,7 +184,7 @@ export function WithdrawPanel({ positions, chainId, onSuccess }: WithdrawPanelPr
             <div
               key={key}
               style={{
-                background: '#222',
+                background: 'var(--bg-card-hover)',
                 borderRadius: '10px',
                 padding: '16px',
                 display: 'flex',
@@ -270,3 +270,4 @@ function extractError(err: unknown): string {
   if (match) return match[1];
   return msg.length > 120 ? msg.slice(0, 120) + '…' : msg;
 }
+

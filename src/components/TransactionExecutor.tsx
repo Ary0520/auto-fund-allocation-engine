@@ -237,15 +237,15 @@ export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps)
   }
 
   const statusColor: Record<TxStatus['status'], string> = {
-    confirmed: '#4ade80',
-    pending:   '#facc15',
-    rejected:  '#ff6b6b',
-    reverted:  '#ff6b6b',
+    confirmed: 'var(--green)',
+    pending:   'var(--yellow)',
+    rejected:  'var(--red)',
+    reverted:  'var(--red)',
     idle:      '#444',
   };
 
   return (
-    <div style={{ marginTop: '24px', background: '#1a1a1a', borderRadius: '12px', padding: '24px' }}>
+    <div style={{ marginTop: '24px', background: 'var(--bg-card)', borderRadius: '12px', padding: '24px' }}>
       <h3 style={{ fontSize: '18px', marginBottom: '16px', margin: '0 0 16px' }}>
         Execute Allocation
       </h3>
@@ -287,7 +287,7 @@ export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps)
                 alignItems: 'center',
                 gap: '12px',
                 padding: '10px 12px',
-                background: '#222',
+                background: 'var(--bg-card-hover)',
                 borderRadius: '8px',
                 fontSize: '14px',
               }}
@@ -328,7 +328,7 @@ export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps)
                 <span
                   title={s.error}
                   style={{
-                    color: '#ff6b6b',
+                    color: 'var(--red)',
                     fontSize: '12px',
                     maxWidth: '220px',
                     overflow: 'hidden',
@@ -346,7 +346,7 @@ export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps)
 
       {/* Halt banner — shown on rejection or revert */}
       {halted && (
-        <p style={{ marginTop: '12px', color: '#ff6b6b', fontSize: '14px', margin: '12px 0 0' }}>
+        <p style={{ marginTop: '12px', color: 'var(--red)', fontSize: '14px', margin: '12px 0 0' }}>
           {statuses.some(s => s.status === 'rejected')
             ? 'Transaction rejected — allocation not executed'
             : 'Transaction reverted — allocation not executed. Check the error above.'}
@@ -355,10 +355,11 @@ export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps)
 
       {/* Success banner */}
       {allDone && (
-        <p style={{ marginTop: '12px', color: '#4ade80', fontSize: '14px', fontWeight: 600, margin: '12px 0 0' }}>
+        <p style={{ marginTop: '12px', color: 'var(--green)', fontSize: '14px', fontWeight: 600, margin: '12px 0 0' }}>
           All transactions confirmed. Allocation executed successfully.
         </p>
       )}
     </div>
   );
 }
+

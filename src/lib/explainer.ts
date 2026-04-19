@@ -13,6 +13,25 @@ function getGroqClient(): Groq {
   return groqClient;
 }
 
+/** Build a human-readable summary of the plan so the LLM never sees raw decimals */
+function buildPlanSummary(plan: AllocationPlan): string {
+  const lines = plan.lineItems.map(item =>
+    `- ${item.protocolName} (${item.opportunityType}): ${item.percentage}% of capital ($${item.usdAmount.toFixed(2)}), APY ${(item.apy * 100).toFixed(2)}%, risk score ${item.riskScore}/100, IL risk: ${item.ilRisk}, smart contract risk: ${item.smartContractRisk}`
+  );
+
+  return [
+    `Total investment: $${plan.totalAmountUsd.toFixed(2)} USDC`,
+    `Risk level: ${plan.riskLevel}`,
+    `Goal: ${plan.goal ?? 'none specified'}`,
+    `Blended APY: ${(plan.blendedApy * 100).toFixed(2)}%`,
+    `Projected monthly return: $${plan.projectedMonthlyReturnUsd.toFixed(2)}`,
+    `Projected yearly return: $${plan.projectedYearlyReturnUsd.toFixed(2)}`,
+    ``,
+    `Allocations:`,
+    ...lines,
+  ].join('\n');
+}
+
 export async function explain(
   plan: AllocationPlan,
   riskLevel: RiskLevel,
@@ -20,18 +39,25 @@ export async function explain(
 ): Promise<AIExplanation | null> {
   try {
     const client = getGroqClient();
+    const planSummary = buildPlanSummary(plan);
 
-    const systemPrompt = `You are a DeFi allocation advisor. You MUST only reference the protocol data provided to you.
+    const systemPrompt = `You are a DeFi allocation advisor. You MUST only reference the data provided below.
 You MUST NOT fabricate APY values, risk scores, protocol names, or financial figures.
-All numerical values in your response MUST come from the allocation plan data below.
+All APY values in your explanation MUST be expressed as percentages (e.g. "6.84%" not "0.0684").
+All dollar amounts MUST include a dollar sign.
 Respond only in the context of DeFi capital allocation.
 
-Allocation Plan:
-${JSON.stringify(plan)}
+Current Allocation:
+${planSummary}`;
 
-User profile: Risk level = ${riskLevel}, Goal = ${goal ?? 'none specified'}`;
+    const userPrompt = `Explain in 2-3 sentences why this allocation was chosen based on the user's risk level and goal.
+Then provide exactly one actionable suggestion: propose a specific percentage shift between two protocols and explain the trade-off.
 
-    const userPrompt = `Explain why this allocation was chosen in 2-3 sentences. Then provide exactly one actionable suggestion that proposes a specific reallocation shift with its projected impact on blended APY and risk score. Return JSON matching the schema: { "explanation": string, "suggestion": { "action": string, "projectedApyDelta": number, "projectedRiskDelta": number } }`;
+For projectedApyDelta: calculate the exact APY change as a decimal (e.g. if blended APY would go from 6.84% to 6.42%, return -0.0042). Use the actual APY values from the allocation data above.
+For projectedRiskDelta: estimate the change in weighted average risk score (positive = more risk, negative = less risk).
+For newAllocations: provide the exact new percentage for each protocol after applying the suggestion. Must sum to exactly 100. Use protocol keys: "aave", "uniswap", "vault".
+
+Return JSON: { "explanation": string, "suggestion": { "action": string, "projectedApyDelta": number, "projectedRiskDelta": number, "newAllocations": { "aave": number, "uniswap": number, "vault": number } } }`;
 
     const timeoutPromise = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('Groq timeout')), TIMEOUT_MS)
@@ -44,7 +70,7 @@ User profile: Risk level = ${riskLevel}, Goal = ${goal ?? 'none specified'}`;
         { role: 'user', content: userPrompt },
       ],
       response_format: { type: 'json_object' },
-      temperature: 0.3,
+      temperature: 0.2,
     });
 
     const completion = await Promise.race([completionPromise, timeoutPromise]);
@@ -54,7 +80,6 @@ User profile: Risk level = ${riskLevel}, Goal = ${goal ?? 'none specified'}`;
 
     const parsed = JSON.parse(content) as AIExplanation;
 
-    // Validate schema
     if (
       typeof parsed.explanation !== 'string' ||
       typeof parsed.suggestion?.action !== 'string' ||
@@ -62,6 +87,16 @@ User profile: Risk level = ${riskLevel}, Goal = ${goal ?? 'none specified'}`;
       typeof parsed.suggestion?.projectedRiskDelta !== 'number'
     ) {
       return null;
+    }
+
+    // Validate newAllocations if present — must sum to ~100
+    if (parsed.suggestion.newAllocations) {
+      const { aave, uniswap, vault } = parsed.suggestion.newAllocations;
+      const sum = (aave ?? 0) + (uniswap ?? 0) + (vault ?? 0);
+      if (Math.abs(sum - 100) > 2) {
+        // LLM gave bad percentages — drop them rather than show wrong data
+        parsed.suggestion.newAllocations = undefined;
+      }
     }
 
     return parsed;

@@ -11,124 +11,122 @@ interface InvestmentFormProps {
   isLoading?: boolean;
 }
 
+const RISK_LEVELS = [
+  { value: 'low', label: 'Low', desc: 'Stable yield, minimal risk' },
+  { value: 'medium', label: 'Medium', desc: 'Balanced risk/reward' },
+  { value: 'high', label: 'High', desc: 'Max yield, higher risk' },
+] as const;
+
+const GOALS = [
+  { value: '', label: 'No preference' },
+  { value: 'passive_income', label: 'Passive Income' },
+  { value: 'growth', label: 'Growth' },
+  { value: 'balanced', label: 'Balanced' },
+];
+
 export function InvestmentForm({ onSubmit, isLoading = false }: InvestmentFormProps) {
   const { isConnected } = useAccount();
   const chainId = useChainId();
   const isSupported = isSupportedChain(chainId);
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<InvestmentFormValues>({
+  const { register, handleSubmit, watch, formState: { errors } } = useForm<InvestmentFormValues>({
     resolver: zodResolver(InvestmentFormSchema),
   });
 
+  const selectedRisk = watch('riskLevel');
   const canSubmit = isConnected && isSupported && !isLoading;
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <form onSubmit={handleSubmit(onSubmit)} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+
+      {/* Amount */}
       <div>
-        <label htmlFor="amount" style={{ display: 'block', marginBottom: '4px', fontSize: '14px' }}>
+        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-dim)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
           Investment Amount (USDC)
         </label>
-        <input
-          id="amount"
-          type="number"
-          step="any"
-          placeholder="e.g. 1000"
-          {...register('amount', { valueAsNumber: true })}
-          style={{
-            width: '100%',
-            padding: '10px 12px',
-            borderRadius: '8px',
-            border: errors.amount ? '1px solid #ff6b6b' : '1px solid #333',
-            background: '#1a1a1a',
-            color: '#f0f0f0',
-            fontSize: '16px',
-          }}
-        />
+        <div style={{ position: 'relative' }}>
+          <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontSize: '15px', fontWeight: 600 }}>$</span>
+          <input
+            type="number"
+            step="any"
+            placeholder="1,000"
+            {...register('amount', { valueAsNumber: true })}
+            className="input"
+            style={{ paddingLeft: '28px', paddingRight: '16px', paddingTop: '13px', paddingBottom: '13px', borderColor: errors.amount ? 'var(--red)' : undefined }}
+          />
+        </div>
         {errors.amount && (
-          <p role="alert" style={{ color: '#ff6b6b', fontSize: '13px', marginTop: '4px' }}>
-            {errors.amount.message}
-          </p>
+          <p role="alert" style={{ color: 'var(--red)', fontSize: '12px', marginTop: '6px' }}>{errors.amount.message}</p>
         )}
       </div>
 
+      {/* Risk Level */}
       <div>
-        <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px' }}>Risk Level</label>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          {(['low', 'medium', 'high'] as const).map(level => (
+        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-dim)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+          Risk Level
+        </label>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+          {RISK_LEVELS.map(level => (
             <label
-              key={level}
+              key={level.value}
               style={{
-                flex: 1,
-                textAlign: 'center',
-                padding: '10px',
-                borderRadius: '8px',
-                border: '1px solid #333',
-                cursor: 'pointer',
-                fontSize: '14px',
-                textTransform: 'capitalize',
+                display: 'flex', flexDirection: 'column', alignItems: 'center',
+                padding: '14px 12px', borderRadius: '10px', cursor: 'pointer',
+                border: `1px solid ${selectedRisk === level.value ? 'var(--green)' : 'var(--border)'}`,
+                background: selectedRisk === level.value ? 'rgba(0,255,135,0.06)' : 'transparent',
+                transition: 'all 0.15s',
               }}
             >
-              <input type="radio" value={level} {...register('riskLevel')} style={{ display: 'none' }} />
-              {level}
+              <input type="radio" value={level.value} {...register('riskLevel')} style={{ display: 'none' }} />
+              <span style={{ fontSize: '14px', fontWeight: 700, color: selectedRisk === level.value ? 'var(--green)' : 'var(--text)', marginBottom: '3px' }}>{level.label}</span>
+              <span style={{ fontSize: '11px', color: 'var(--text-muted)', textAlign: 'center' }}>{level.desc}</span>
             </label>
           ))}
         </div>
         {errors.riskLevel && (
-          <p role="alert" style={{ color: '#ff6b6b', fontSize: '13px', marginTop: '4px' }}>
-            {errors.riskLevel.message}
-          </p>
+          <p role="alert" style={{ color: 'var(--red)', fontSize: '12px', marginTop: '6px' }}>{errors.riskLevel.message}</p>
         )}
       </div>
 
+      {/* Goal */}
       <div>
-        <label htmlFor="goal" style={{ display: 'block', marginBottom: '4px', fontSize: '14px' }}>
-          Investment Goal (optional)
+        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-dim)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+          Investment Goal <span style={{ color: 'var(--text-muted)', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>(optional)</span>
         </label>
         <select
-          id="goal"
           {...register('goal')}
-          style={{
-            width: '100%',
-            padding: '10px 12px',
-            borderRadius: '8px',
-            border: '1px solid #333',
-            background: '#1a1a1a',
-            color: '#f0f0f0',
-            fontSize: '16px',
-          }}
+          className="input"
+          style={{ padding: '13px 16px', appearance: 'none', cursor: 'pointer' }}
         >
-          <option value="">No preference</option>
-          <option value="passive_income">Passive Income</option>
-          <option value="growth">Growth</option>
-          <option value="balanced">Balanced</option>
+          {GOALS.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
         </select>
       </div>
 
+      {/* Submit */}
       <button
         type="submit"
         disabled={!canSubmit}
+        className={canSubmit ? 'btn-green' : ''}
         style={{
-          padding: '12px',
-          borderRadius: '8px',
+          padding: '15px',
+          borderRadius: '10px',
+          fontSize: '15px',
+          fontWeight: 700,
           border: 'none',
-          background: canSubmit ? '#0052ff' : '#333',
-          color: canSubmit ? 'white' : '#666',
-          fontSize: '16px',
+          background: canSubmit ? 'var(--green)' : '#1a1a1a',
+          color: canSubmit ? '#000' : 'var(--text-muted)',
           cursor: canSubmit ? 'pointer' : 'not-allowed',
-          fontWeight: 600,
+          transition: 'all 0.15s',
+          boxShadow: canSubmit ? '0 0 30px rgba(0,255,135,0.2)' : 'none',
         }}
       >
         {isLoading
-          ? 'Computing...'
+          ? '⏳ Computing allocation...'
           : !isConnected
-          ? 'Connect Wallet to Continue'
+          ? 'Connect wallet to continue'
           : !isSupported
-          ? 'Switch to Supported Network'
-          : 'Get Allocation Plan'}
+          ? 'Switch to a supported network'
+          : 'Get Allocation Plan →'}
       </button>
     </form>
   );
