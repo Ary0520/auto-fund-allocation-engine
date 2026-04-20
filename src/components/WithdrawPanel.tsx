@@ -2,14 +2,13 @@
 
 import { useState } from 'react';
 import { useWriteContract, usePublicClient, useAccount } from 'wagmi';
-import { formatUnits, parseUnits } from 'viem';
+import { formatUnits } from 'viem';
 import { ADDRESSES } from '@/constants/addresses';
 import {
   AAVE_WITHDRAW_ABI,
   ERC4626_REDEEM_ABI,
   ERC20_READ_ABI,
   UNISWAP_DECREASE_ABI,
-  UNISWAP_NFT_PM_READ_ABI,
 } from '@/constants/abis';
 import type { PortfolioPosition } from '@/lib/usePortfolio';
 
@@ -25,8 +24,14 @@ interface PositionWithdrawState {
   status: WithdrawStatus;
   hash?: `0x${string}`;
   error?: string;
-  percentage: number; // 0-100
+  percentage: number;
 }
+
+const PROTOCOL_META: Record<string, { emoji: string; color: string; label: string }> = {
+  aave:    { emoji: '🏦', color: '#b6509e', label: 'Lending position' },
+  uniswap: { emoji: '🦄', color: '#ff007a', label: 'Liquidity position' },
+  vault:   { emoji: '🌙', color: '#00d4aa', label: 'Vault position' },
+};
 
 export function WithdrawPanel({ positions, chainId, onSuccess }: WithdrawPanelProps) {
   const { address } = useAccount();
@@ -53,26 +58,21 @@ export function WithdrawPanel({ positions, chainId, onSuccess }: WithdrawPanelPr
     if (!address || !publicClient) return;
     const key = 'aave';
     updateState(key, { status: 'pending', error: undefined });
-
     try {
-      // Read current aUSDC balance
       const aUsdcBalance = await publicClient.readContract({
         address: addrs.aaveAUsdc as `0x${string}`,
         abi: ERC20_READ_ABI,
         functionName: 'balanceOf',
         args: [address],
       }) as bigint;
-
       const pct = (states[key]?.percentage ?? 100) / 100;
       const withdrawAmount = BigInt(Math.floor(Number(aUsdcBalance) * pct));
-
       const hash = await writeContractAsync({
         address: addrs.aavePool as `0x${string}`,
         abi: AAVE_WITHDRAW_ABI,
         functionName: 'withdraw',
         args: [addrs.usdc as `0x${string}`, withdrawAmount, address],
       });
-
       updateState(key, { status: 'pending', hash });
       await publicClient.waitForTransactionReceipt({ hash });
       updateState(key, { status: 'confirmed', hash });
@@ -86,7 +86,6 @@ export function WithdrawPanel({ positions, chainId, onSuccess }: WithdrawPanelPr
     if (!address || !publicClient || !addrs.mwUSDC) return;
     const key = 'vault';
     updateState(key, { status: 'pending', error: undefined });
-
     try {
       const sharesBalance = await publicClient.readContract({
         address: addrs.mwUSDC as `0x${string}`,
@@ -94,17 +93,14 @@ export function WithdrawPanel({ positions, chainId, onSuccess }: WithdrawPanelPr
         functionName: 'balanceOf',
         args: [address],
       }) as bigint;
-
       const pct = (states[key]?.percentage ?? 100) / 100;
       const redeemShares = BigInt(Math.floor(Number(sharesBalance) * pct));
-
       const hash = await writeContractAsync({
         address: addrs.mwUSDC as `0x${string}`,
         abi: ERC4626_REDEEM_ABI,
         functionName: 'redeem',
         args: [redeemShares, address, address],
       });
-
       updateState(key, { status: 'pending', hash });
       await publicClient.waitForTransactionReceipt({ hash });
       updateState(key, { status: 'confirmed', hash });
@@ -118,45 +114,26 @@ export function WithdrawPanel({ positions, chainId, onSuccess }: WithdrawPanelPr
     if (!address || !publicClient || !pos.tokenId || !pos.liquidity) return;
     const key = `uniswap${pos.tokenId}`;
     updateState(key, { status: 'pending', error: undefined });
-
     try {
       const pct = (states[key]?.percentage ?? 100) / 100;
       const liquidityToRemove = BigInt(Math.floor(Number(pos.liquidity) * pct));
-
       const block = await publicClient.getBlock();
       const deadline = block.timestamp + BigInt(300);
-
-      // Step 1: decreaseLiquidity
       const decreaseHash = await writeContractAsync({
         address: addrs.uniswapNFTPM as `0x${string}`,
         abi: UNISWAP_DECREASE_ABI,
         functionName: 'decreaseLiquidity',
-        args: [{
-          tokenId: pos.tokenId,
-          liquidity: liquidityToRemove,
-          amount0Min: BigInt(0),
-          amount1Min: BigInt(0),
-          deadline,
-        }],
+        args: [{ tokenId: pos.tokenId, liquidity: liquidityToRemove, amount0Min: BigInt(0), amount1Min: BigInt(0), deadline }],
       });
-
       updateState(key, { status: 'pending', hash: decreaseHash });
       await publicClient.waitForTransactionReceipt({ hash: decreaseHash });
-
-      // Step 2: collect tokens
       const MAX_UINT128 = BigInt('340282366920938463463374607431768211455');
       const collectHash = await writeContractAsync({
         address: addrs.uniswapNFTPM as `0x${string}`,
         abi: UNISWAP_DECREASE_ABI,
         functionName: 'collect',
-        args: [{
-          tokenId: pos.tokenId,
-          recipient: address,
-          amount0Max: MAX_UINT128,
-          amount1Max: MAX_UINT128,
-        }],
+        args: [{ tokenId: pos.tokenId, recipient: address, amount0Max: MAX_UINT128, amount1Max: MAX_UINT128 }],
       });
-
       updateState(key, { status: 'pending', hash: collectHash });
       await publicClient.waitForTransactionReceipt({ hash: collectHash });
       updateState(key, { status: 'confirmed', hash: collectHash });
@@ -169,93 +146,92 @@ export function WithdrawPanel({ positions, chainId, onSuccess }: WithdrawPanelPr
   if (positions.length === 0) return null;
 
   return (
-    <div style={{ background: 'var(--bg-card)', borderRadius: '12px', padding: '24px', marginTop: '24px' }}>
-      <h3 style={{ fontSize: '18px', fontWeight: 700, marginBottom: '4px' }}>Withdraw</h3>
-      <p style={{ fontSize: '13px', color: '#888', marginBottom: '20px' }}>
-        Withdraw your funds directly from each protocol.
-      </p>
+    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '20px', overflow: 'hidden' }}>
+      {/* Header */}
+      <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(255,255,255,0.06)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px' }}>↩</div>
+        <div>
+          <h3 style={{ fontSize: '16px', fontWeight: 700 }}>Withdraw Funds</h3>
+          <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Select amount and withdraw from each protocol</p>
+        </div>
+      </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {positions.map((pos) => {
+      {/* Position rows */}
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        {positions.map((pos, idx) => {
           const key = pos.protocol + (pos.tokenId ?? '');
           const state = states[key] ?? { status: 'idle', percentage: 100 };
+          const meta = PROTOCOL_META[pos.protocol] ?? { emoji: '💰', color: '#888', label: 'Position' };
+          const withdrawUsd = (state.percentage / 100) * pos.currentValueUsd;
 
           return (
-            <div
-              key={key}
-              style={{
-                background: 'var(--bg-card-hover)',
-                borderRadius: '10px',
-                padding: '16px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '16px',
-              }}
-            >
-              <div style={{ flex: 1 }}>
-                <p style={{ fontWeight: 600, marginBottom: '2px', fontSize: '14px' }}>{pos.protocolName}</p>
-                <p style={{ fontSize: '13px', color: '#888' }}>
-                  Available: ${pos.currentValueUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
+            <div key={key} style={{ padding: '20px 24px', borderBottom: idx < positions.length - 1 ? '1px solid rgba(255,255,255,0.04)' : 'none' }}>
+              {/* Protocol info row */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
+                <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: meta.color + '20', border: `1px solid ${meta.color}40`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px', flexShrink: 0 }}>
+                  {meta.emoji}
+                </div>
+                <div style={{ flex: 1 }}>
+                  <p style={{ fontWeight: 700, fontSize: '15px', marginBottom: '2px' }}>{pos.protocolName}</p>
+                  <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{meta.label} · Available: <strong style={{ color: 'var(--text)' }}>${pos.currentValueUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
+                </div>
+                {/* Status badge */}
+                {state.status === 'confirmed' && (
+                  <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--green)', background: 'rgba(0,255,135,0.1)', padding: '4px 10px', borderRadius: '100px' }}>✓ Withdrawn</span>
+                )}
+                {state.status === 'pending' && (
+                  <span style={{ fontSize: '12px', color: 'var(--yellow)', background: 'rgba(251,191,36,0.1)', padding: '4px 10px', borderRadius: '100px' }}>Pending...</span>
+                )}
               </div>
 
-              {/* Percentage slider */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <input
-                  type="range"
-                  min={1}
-                  max={100}
-                  value={state.percentage}
-                  onChange={e => updateState(key, { percentage: parseInt(e.target.value) })}
-                  disabled={state.status === 'pending' || state.status === 'confirmed'}
-                  style={{ width: '80px', accentColor: '#0052ff' }}
-                />
-                <span style={{ fontSize: '13px', color: '#888', minWidth: '36px' }}>{state.percentage}%</span>
+              {/* Slider + amount */}
+              {state.status !== 'confirmed' && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '14px' }}>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Withdraw amount</span>
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text)' }}>${withdrawUsd.toFixed(2)} ({state.percentage}%)</span>
+                    </div>
+                    <input
+                      type="range" min={1} max={100} value={state.percentage}
+                      onChange={e => updateState(key, { percentage: parseInt(e.target.value) })}
+                      disabled={state.status === 'pending'}
+                      style={{ width: '100%', accentColor: 'var(--green)', cursor: 'pointer' }}
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>1%</span>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>100%</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Action row */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                {(state.status === 'idle' || state.status === 'error') && (
+                  <button
+                    onClick={() => {
+                      if (pos.protocol === 'aave') withdrawAave();
+                      else if (pos.protocol === 'vault') withdrawVault();
+                      else withdrawUniswap(pos);
+                    }}
+                    className="btn-green"
+                    style={{ padding: '10px 20px', fontSize: '14px', borderRadius: '10px' }}
+                  >
+                    Withdraw ${withdrawUsd.toFixed(2)} →
+                  </button>
+                )}
+                {state.hash && state.status === 'confirmed' && (
+                  <a href={`${explorerBase}${state.hash}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: '13px', color: 'var(--green)', textDecoration: 'none', fontWeight: 600 }}>
+                    View transaction ↗
+                  </a>
+                )}
+                {state.error && (
+                  <p style={{ fontSize: '13px', color: 'var(--red)' }} title={state.error}>
+                    ⚠ {state.error.length > 80 ? state.error.slice(0, 80) + '…' : state.error}
+                  </p>
+                )}
               </div>
-
-              {/* Action / status */}
-              {state.status === 'idle' || state.status === 'error' ? (
-                <button
-                  onClick={() => {
-                    if (pos.protocol === 'aave') withdrawAave();
-                    else if (pos.protocol === 'vault') withdrawVault();
-                    else withdrawUniswap(pos);
-                  }}
-                  style={{
-                    padding: '8px 16px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background: '#0052ff',
-                    color: 'white',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    flexShrink: 0,
-                  }}
-                >
-                  Withdraw
-                </button>
-              ) : state.status === 'pending' ? (
-                <span style={{ fontSize: '13px', color: '#facc15', flexShrink: 0 }}>Pending...</span>
-              ) : (
-                <a
-                  href={`${explorerBase}${state.hash}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ fontSize: '13px', color: '#4ade80', flexShrink: 0 }}
-                >
-                  Confirmed ↗
-                </a>
-              )}
-
-              {state.error && (
-                <span
-                  title={state.error}
-                  style={{ fontSize: '12px', color: '#ff6b6b', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                >
-                  {state.error}
-                </span>
-              )}
             </div>
           );
         })}
@@ -270,4 +246,3 @@ function extractError(err: unknown): string {
   if (match) return match[1];
   return msg.length > 120 ? msg.slice(0, 120) + '…' : msg;
 }
-

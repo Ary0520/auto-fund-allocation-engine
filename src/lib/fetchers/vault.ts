@@ -51,14 +51,39 @@ export async function fetchVault(chainId: 8453 | 1): Promise<RawProtocolData> {
       timeoutPromise,
     ]);
 
-    // Retrieve 24h snapshot; fallback to current value (flat rate = 0% APY)
-    const assets24h = cache.get<bigint>('vault:snapshot:24h') ?? assetsNow;
+    // Try to get APY from Morpho API (mwUSDC is a Morpho vault)
+    let apy = 0;
+    try {
+      const MWUSDC_ADDRESS = ADDRESSES[8453].mwUSDC!.toLowerCase();
+      const morphoRes = await fetch(
+        `https://blue-api.morpho.org/graphql`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: `{ vaultByAddress(address: "${MWUSDC_ADDRESS}", chainId: 8453) { state { netApy } } }`,
+          }),
+          signal: AbortSignal.timeout(4_000),
+        }
+      );
+      if (morphoRes.ok) {
+        const morphoData = await morphoRes.json();
+        const netApy = morphoData?.data?.vaultByAddress?.state?.netApy;
+        if (netApy != null && typeof netApy === 'number') {
+          apy = netApy; // Morpho returns APY as a decimal (e.g. 0.045 = 4.5%)
+        }
+      }
+    } catch {
+      // Fallback to 24h snapshot delta method
+      const assets24h = cache.get<bigint>('vault:snapshot:24h');
+      if (assets24h && assets24h !== assetsNow) {
+        const dailyRate = Number(assetsNow - assets24h) / Number(assets24h);
+        apy = isFinite(dailyRate) ? dailyRate * 365 : 0;
+      }
+    }
 
-    // Store current value as new snapshot with 24h TTL
+    // Always store snapshot for future delta calculations
     cache.set('vault:snapshot:24h', assetsNow, 24 * 60 * 60 * 1_000);
-
-    const dailyRate = Number(assetsNow - assets24h) / Number(assets24h);
-    const apy = isFinite(dailyRate) ? dailyRate * 365 : 0;
 
     const fetchDurationMs = Date.now() - start;
 

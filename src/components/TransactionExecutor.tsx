@@ -245,120 +245,71 @@ export function TransactionExecutor({ plan, chainId }: TransactionExecutorProps)
   };
 
   return (
-    <div style={{ marginTop: '24px', background: 'var(--bg-card)', borderRadius: '12px', padding: '24px' }}>
-      <h3 style={{ fontSize: '18px', marginBottom: '16px', margin: '0 0 16px' }}>
-        Execute Allocation
-      </h3>
-
-      {chainId === 84532 && (
-        <div style={{ marginBottom: '16px', background: '#1a1a00', border: '1px solid #554400', borderRadius: '8px', padding: '12px' }}>
-          <p style={{ fontSize: '13px', color: '#ffcc44' }}>
-            You are on Base Sepolia (testnet). The allocation plan above uses live mainnet APY data for simulation purposes. Executing transactions on testnet will fail as these protocol contracts only exist on Base mainnet. Switch to Base mainnet to execute real allocations.
-          </p>
+    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '20px', overflow: 'hidden', marginTop: '4px' }}>
+      {/* Header */}
+      <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(0,255,135,0.1)', border: '1px solid rgba(0,255,135,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px' }}>⚡</div>
+        <div>
+          <h3 style={{ fontSize: '16px', fontWeight: 700 }}>Execute Allocation</h3>
+          <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Approve and deposit to each protocol</p>
         </div>
-      )}
+      </div>
 
-      {statuses.length === 0 && !isExecuting && (
-        <button
-          onClick={executeAllocation}
-          disabled={!address}
-          style={{
-            padding: '12px 24px',
-            borderRadius: '8px',
-            border: 'none',
-            background: address ? '#0052ff' : '#333',
-            color: address ? 'white' : '#888',
-            fontSize: '16px',
-            cursor: address ? 'pointer' : 'not-allowed',
-            fontWeight: 600,
-          }}
-        >
-          Execute Allocation
-        </button>
-      )}
+      <div style={{ padding: '24px' }}>
+        {chainId === 84532 && (
+          <div style={{ marginBottom: '20px', background: 'rgba(251,191,36,0.06)', border: '1px solid rgba(251,191,36,0.2)', borderRadius: '10px', padding: '12px 16px', display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+            <span style={{ fontSize: '16px', flexShrink: 0 }}>⚠️</span>
+            <p style={{ fontSize: '13px', color: 'var(--yellow)', lineHeight: 1.5 }}>
+              You are on Base Sepolia (testnet). Transactions will fail — protocol contracts only exist on Base mainnet. Switch to Base mainnet to execute real allocations.
+            </p>
+          </div>
+        )}
 
-      {statuses.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {statuses.map((s, i) => (
-            <div
-              key={i}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px',
-                padding: '10px 12px',
-                background: 'var(--bg-card-hover)',
-                borderRadius: '8px',
-                fontSize: '14px',
-              }}
-            >
-              {/* Status dot */}
-              <span
-                style={{
-                  width: '10px',
-                  height: '10px',
-                  borderRadius: '50%',
-                  background: statusColor[s.status],
-                  flexShrink: 0,
-                }}
-              />
+        {statuses.length === 0 && !isExecuting && (
+          <button
+            onClick={executeAllocation}
+            disabled={!address}
+            className={address ? 'btn-green' : ''}
+            style={{ padding: '14px 28px', borderRadius: '12px', fontSize: '15px', fontWeight: 700, border: 'none', background: address ? 'var(--green)' : 'rgba(255,255,255,0.06)', color: address ? '#000' : 'var(--text-muted)', cursor: address ? 'pointer' : 'not-allowed', boxShadow: address ? '0 0 32px rgba(0,255,135,0.2)' : 'none', transition: 'all 0.15s' }}
+          >
+            Execute Allocation →
+          </button>
+        )}
 
-              {/* Step label */}
-              <span style={{ flex: 1 }}>{s.step}</span>
+        {statuses.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {statuses.map((s, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border)', borderRadius: '10px', fontSize: '14px' }}>
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: statusColor[s.status], flexShrink: 0, boxShadow: s.status === 'confirmed' ? '0 0 8px rgba(0,255,135,0.5)' : 'none' }} />
+                <span style={{ flex: 1, color: s.status === 'idle' ? 'var(--text-muted)' : 'var(--text)' }}>{s.step}</span>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'capitalize' }}>{s.status}</span>
+                {s.hash && (
+                  <a href={`${explorerBase}${s.hash}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: '12px', color: 'var(--green)', textDecoration: 'none', fontWeight: 600 }}>View ↗</a>
+                )}
+                {s.error && (
+                  <span title={s.error} style={{ fontSize: '12px', color: 'var(--red)', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.error}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
 
-              {/* Status text */}
-              <span style={{ color: '#888', fontSize: '12px', textTransform: 'capitalize' }}>
-                {s.status}
-              </span>
+        {halted && (
+          <div style={{ marginTop: '16px', background: 'rgba(255,68,68,0.06)', border: '1px solid rgba(255,68,68,0.2)', borderRadius: '10px', padding: '12px 16px', display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <span>❌</span>
+            <p style={{ color: 'var(--red)', fontSize: '14px' }}>
+              {statuses.some(s => s.status === 'rejected') ? 'Transaction rejected — allocation not executed' : 'Transaction reverted — check the error above'}
+            </p>
+          </div>
+        )}
 
-              {/* Basescan link */}
-              {s.hash && (
-                <a
-                  href={`${explorerBase}${s.hash}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: '#60a5fa', fontSize: '12px' }}
-                >
-                  View
-                </a>
-              )}
-
-              {/* Error / revert reason */}
-              {s.error && (
-                <span
-                  title={s.error}
-                  style={{
-                    color: 'var(--red)',
-                    fontSize: '12px',
-                    maxWidth: '220px',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {s.error}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Halt banner — shown on rejection or revert */}
-      {halted && (
-        <p style={{ marginTop: '12px', color: 'var(--red)', fontSize: '14px', margin: '12px 0 0' }}>
-          {statuses.some(s => s.status === 'rejected')
-            ? 'Transaction rejected — allocation not executed'
-            : 'Transaction reverted — allocation not executed. Check the error above.'}
-        </p>
-      )}
-
-      {/* Success banner */}
-      {allDone && (
-        <p style={{ marginTop: '12px', color: 'var(--green)', fontSize: '14px', fontWeight: 600, margin: '12px 0 0' }}>
-          All transactions confirmed. Allocation executed successfully.
-        </p>
-      )}
+        {allDone && (
+          <div style={{ marginTop: '16px', background: 'rgba(0,255,135,0.06)', border: '1px solid rgba(0,255,135,0.2)', borderRadius: '10px', padding: '12px 16px', display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <span>✅</span>
+            <p style={{ color: 'var(--green)', fontSize: '14px', fontWeight: 600 }}>All transactions confirmed. Allocation executed successfully.</p>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
