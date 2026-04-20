@@ -44,13 +44,14 @@ export function InvestmentForm({ onSubmit, isLoading = false }: InvestmentFormPr
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '10px' }}>
           <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Amount</label>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>USDC · Min $1</span>
+          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>USDC · Min $2</span>
         </div>
         <div style={{ position: 'relative' }}>
           <span style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontSize: '16px', fontWeight: 700, pointerEvents: 'none' }}>$</span>
           <input
             type="number" step="any" placeholder="0.00"
             {...register('amount', { valueAsNumber: true })}
+            onWheel={e => (e.target as HTMLInputElement).blur()}
             className="input"
             style={{ paddingLeft: '32px', paddingRight: '16px', paddingTop: '14px', paddingBottom: '14px', fontSize: '18px', fontWeight: 600, borderColor: errors.amount ? 'var(--red)' : undefined }}
           />

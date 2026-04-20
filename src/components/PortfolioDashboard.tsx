@@ -1,6 +1,7 @@
 'use client';
 
 import { usePortfolio } from '@/lib/usePortfolio';
+import { PortfolioChart } from '@/components/PortfolioChart';
 
 function fmt(n: number, dec = 2): string {
   return n.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
@@ -17,7 +18,7 @@ interface PortfolioDashboardProps {
 }
 
 export function PortfolioDashboard({ onRebalance }: PortfolioDashboardProps) {
-  const { positions, totalCurrentUsd, totalDepositedUsd, totalEarnedUsd, loading, error, refresh } = usePortfolio();
+  const { positions, totalCurrentUsd, totalDepositedUsd, totalEarnedUsd, history, loading, error, refresh } = usePortfolio();
 
   if (loading) return (
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '20px', padding: '40px', textAlign: 'center' }}>
@@ -38,6 +39,9 @@ export function PortfolioDashboard({ onRebalance }: PortfolioDashboardProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+
+      {/* Chart */}
+      <PortfolioChart history={history} totalDepositedUsd={totalDepositedUsd} />
 
       {/* Summary header card */}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '20px', overflow: 'hidden' }}>

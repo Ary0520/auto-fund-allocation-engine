@@ -12,7 +12,7 @@ import * as cache from '@/lib/cache';
 import { recordAllocation } from '@/app/api/stats/route';
 
 const AllocateSchema = z.object({
-  amount: z.number().min(1).max(10_000_000),
+  amount: z.number().min(2).max(10_000_000),
   riskLevel: z.enum(['low', 'medium', 'high']),
   goal: z.enum(['passive_income', 'growth', 'balanced']).optional().or(z.literal('').transform(() => undefined)),
   walletAddress: z.string().min(1),

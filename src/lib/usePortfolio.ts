@@ -5,6 +5,7 @@ import { usePublicClient, useAccount } from 'wagmi';
 import { formatUnits } from 'viem';
 import { ADDRESSES } from '@/constants/addresses';
 import { ERC20_READ_ABI, ERC4626_ABI, UNISWAP_NFT_PM_READ_ABI } from '@/constants/abis';
+import { recordSnapshot, getHistory, type PortfolioSnapshot as HistorySnapshot } from '@/lib/portfolioHistory';
 
 export interface PositionSnapshot {
   depositedUsd: number;
@@ -28,6 +29,7 @@ export interface Portfolio {
   totalCurrentUsd: number;
   totalDepositedUsd: number;
   totalEarnedUsd: number;
+  history: HistorySnapshot[];
   loading: boolean;
   error: string | null;
   refresh: () => void;
@@ -209,5 +211,14 @@ export function usePortfolio(): Portfolio {
   const totalDepositedUsd = positions.reduce((s, p) => s + p.depositedUsd, 0);
   const totalEarnedUsd = positions.reduce((s, p) => s + p.earnedUsd, 0);
 
-  return { positions, totalCurrentUsd, totalDepositedUsd, totalEarnedUsd, loading, error, refresh };
+  // Record snapshot whenever we have real data
+  useEffect(() => {
+    if (address && totalCurrentUsd > 0) {
+      recordSnapshot(address, totalCurrentUsd, totalDepositedUsd);
+    }
+  }, [address, totalCurrentUsd, totalDepositedUsd]);
+
+  const history = address ? getHistory(address) : [];
+
+  return { positions, totalCurrentUsd, totalDepositedUsd, totalEarnedUsd, history, loading, error, refresh };
 }

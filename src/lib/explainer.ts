@@ -2,7 +2,7 @@ import Groq from 'groq-sdk';
 import type { AllocationPlan, AIExplanation, RiskLevel, Goal } from '@/types';
 
 const MODEL = 'llama-3.3-70b-versatile';
-const TIMEOUT_MS = 8_000;
+const TIMEOUT_MS = 12_000;
 
 let groqClient: Groq | null = null;
 
@@ -80,27 +80,46 @@ Return JSON: { "explanation": string, "suggestion": { "action": string, "project
 
     const parsed = JSON.parse(content) as AIExplanation;
 
+    // Coerce string numbers to actual numbers (LLM sometimes returns "0.042" as string)
+    if (parsed.suggestion) {
+      if (typeof parsed.suggestion.projectedApyDelta === 'string') {
+        parsed.suggestion.projectedApyDelta = parseFloat(parsed.suggestion.projectedApyDelta);
+      }
+      if (typeof parsed.suggestion.projectedRiskDelta === 'string') {
+        parsed.suggestion.projectedRiskDelta = parseFloat(parsed.suggestion.projectedRiskDelta);
+      }
+    }
+
     if (
       typeof parsed.explanation !== 'string' ||
       typeof parsed.suggestion?.action !== 'string' ||
       typeof parsed.suggestion?.projectedApyDelta !== 'number' ||
-      typeof parsed.suggestion?.projectedRiskDelta !== 'number'
+      isNaN(parsed.suggestion.projectedApyDelta) ||
+      typeof parsed.suggestion?.projectedRiskDelta !== 'number' ||
+      isNaN(parsed.suggestion.projectedRiskDelta)
     ) {
       return null;
     }
 
     // Validate newAllocations if present — must sum to ~100
     if (parsed.suggestion.newAllocations) {
-      const { aave, uniswap, vault } = parsed.suggestion.newAllocations;
-      const sum = (aave ?? 0) + (uniswap ?? 0) + (vault ?? 0);
-      if (Math.abs(sum - 100) > 2) {
-        // LLM gave bad percentages — drop them rather than show wrong data
+      const allocs = parsed.suggestion.newAllocations;
+      // Coerce any string values
+      for (const key of ['aave', 'uniswap', 'vault'] as const) {
+        if (typeof allocs[key] === 'string') {
+          (allocs as Record<string, number>)[key] = parseFloat(allocs[key] as unknown as string);
+        }
+      }
+      const sum = (allocs.aave ?? 0) + (allocs.uniswap ?? 0) + (allocs.vault ?? 0);
+      if (Math.abs(sum - 100) > 5) {
         parsed.suggestion.newAllocations = undefined;
       }
     }
 
     return parsed;
-  } catch {
+  } catch (err) {
+    // Log the actual error so we can debug
+    console.error('[Explainer] Failed:', err instanceof Error ? err.message : String(err));
     return null;
   }
 }

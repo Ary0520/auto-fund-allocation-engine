@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { YieldSimulator } from '@/components/YieldSimulator';
 
 // Fetch live APYs to show on landing page — real numbers, not fake
 function useLiveApys() {
@@ -123,6 +124,8 @@ export default function LandingPage() {
       </section>
 
       {/* HOW IT WORKS */}
+      <YieldSimulator />
+
       <section id="how-it-works" style={{ padding: '120px clamp(16px, 4vw, 40px)', maxWidth: '1100px', margin: '0 auto' }}>
         <div style={{ textAlign: 'center', marginBottom: '64px' }}>
           <p style={{ color: 'var(--green)', fontSize: '13px', fontWeight: 600, letterSpacing: '2px', textTransform: 'uppercase', marginBottom: '12px' }}>Dead simple</p>
@@ -300,7 +303,8 @@ function AiSection() {
             And if you like the suggestion, one click applies it. No re-entering forms. No guesswork.
           </p>
         </div>
-        <div style={{ background: 'var(--bg-card)', border: '1px solid rgba(0,255,135,0.2)', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 0 60px rgba(0,255,135,0.06)' }}>
+        <div className="glow-border">
+          <div style={{ background: 'var(--bg-card)', borderRadius: '16px', overflow: 'hidden' }}>
           <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(0,255,135,0.03)' }}>
             <div style={{ width: '28px', height: '28px', borderRadius: '8px', background: 'rgba(0,255,135,0.1)', border: '1px solid rgba(0,255,135,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px' }}>🤖</div>
             <div>
@@ -328,7 +332,8 @@ function AiSection() {
               </div>
             </div>
           </div>
-        </div>
+          </div>{/* end inner overflow div */}
+        </div>{/* end glow-border */}
       </div>
     </section>
   );

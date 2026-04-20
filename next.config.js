@@ -1,10 +1,15 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  webpack: (config) => {
-    // Required for pino and some web3 packages
-    config.externals.push('pino-pretty', 'lokijs', 'encoding');
+  // Turbopack config (used when running with --turbopack flag)
+  turbopack: {
+    resolveAlias: {
+      '@react-native-async-storage/async-storage': './src/lib/stubs/async-storage.js',
+    },
+  },
 
-    // Stub out React Native async storage (pulled in by @metamask/sdk)
+  // Webpack config (used for production builds — turbopack is dev-only)
+  webpack: (config) => {
+    config.externals.push('pino-pretty', 'lokijs', 'encoding');
     config.resolve.alias = {
       ...config.resolve.alias,
       '@react-native-async-storage/async-storage': require('path').resolve(
@@ -12,7 +17,6 @@ const nextConfig = {
         'src/lib/stubs/async-storage.js'
       ),
     };
-
     return config;
   },
 };

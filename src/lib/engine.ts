@@ -1,4 +1,3 @@
-import { parseUnits } from 'viem';
 import type { NormalizedOpportunity, AllocationPlan, AllocationLineItem, RiskLevel, Goal } from '@/types';
 
 export const INSUFFICIENT_PROTOCOL_DATA = 'INSUFFICIENT_PROTOCOL_DATA' as const;
@@ -215,8 +214,10 @@ export function computeAllocation(
     const percentage = rounded[opp.protocol] ?? 0;
     if (percentage === 0) continue;
 
-    const usdAmount = (percentage / 100) * totalAmountUsd;
-    const amountBigInt = parseUnits(usdAmount.toFixed(6), 6).toString();
+    // Use exact integer arithmetic: convert to micro-USDC first, then back
+    const amountMicro = Math.round((percentage / 100) * totalAmountUsd * 1_000_000);
+    const usdAmount = amountMicro / 1_000_000;
+    const amountBigInt = BigInt(amountMicro).toString();
 
     lineItems.push({
       protocol: opp.protocol,

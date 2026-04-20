@@ -77,7 +77,7 @@ export function AllocationPlanCard({ plan, explanation, onApplySuggestion }: All
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '20px', overflow: 'hidden' }}>
 
         {/* Card header */}
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
           <div>
             <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '2px' }}>Your Allocation Plan</h3>
             <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
@@ -86,10 +86,13 @@ export function AllocationPlanCard({ plan, explanation, onApplySuggestion }: All
               {' · '}${fmt(plan.totalAmountUsd)} USDC
             </p>
           </div>
-          {/* Blended APY pill */}
-          <div style={{ background: 'rgba(0,255,135,0.1)', border: '1px solid rgba(0,255,135,0.2)', borderRadius: '100px', padding: '6px 14px', textAlign: 'center' }}>
-            <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '1px' }}>Blended APY</p>
-            <p style={{ fontSize: '18px', fontWeight: 900, color: 'var(--green)', letterSpacing: '-0.5px' }}>{fmtPct(plan.blendedApy)}</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <ShareButton plan={plan} />
+            {/* Blended APY pill */}
+            <div style={{ background: 'rgba(0,255,135,0.1)', border: '1px solid rgba(0,255,135,0.2)', borderRadius: '100px', padding: '6px 14px', textAlign: 'center' }}>
+              <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '1px' }}>Blended APY</p>
+              <p style={{ fontSize: '18px', fontWeight: 900, color: 'var(--green)', letterSpacing: '-0.5px' }}>{fmtPct(plan.blendedApy)}</p>
+            </div>
           </div>
         </div>
 
