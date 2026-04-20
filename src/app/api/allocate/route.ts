@@ -9,7 +9,7 @@ import { computeAllocation, INSUFFICIENT_PROTOCOL_DATA } from '@/lib/engine';
 import { explain } from '@/lib/explainer';
 import logger, { truncateAddress } from '@/lib/logger';
 import * as cache from '@/lib/cache';
-import { recordAllocation } from '@/app/api/stats/route';
+import { recordAllocation } from '@/lib/stats';
 
 const AllocateSchema = z.object({
   amount: z.number().min(2).max(10_000_000),

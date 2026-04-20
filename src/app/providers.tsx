@@ -12,6 +12,8 @@ const config = getDefaultConfig({
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID!,
   chains: [base, baseSepolia, mainnet],
   ssr: true,
+  // Disable ENS resolution — we don't use it and it causes rate-limit noise in dev
+  batch: { multicall: { wait: 32 } },
 });
 
 export function Providers({ children }: { children: React.ReactNode }) {
